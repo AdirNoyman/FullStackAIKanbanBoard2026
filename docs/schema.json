@@ -1,0 +1,22 @@
+{
+  "users": {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "username": "TEXT UNIQUE NOT NULL"
+  },
+  "columns": {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "user_id": "INTEGER NOT NULL REFERENCES users(id)",
+    "title": "TEXT NOT NULL",
+    "position": "INTEGER NOT NULL"
+  },
+  "cards": {
+    "id": "INTEGER PRIMARY KEY AUTOINCREMENT",
+    "column_id": "INTEGER NOT NULL REFERENCES columns(id)",
+    "user_id": "INTEGER NOT NULL REFERENCES users(id)",
+    "title": "TEXT NOT NULL",
+    "details": "TEXT NOT NULL DEFAULT ''",
+    "priority": "TEXT NOT NULL DEFAULT 'medium' CHECK(priority IN ('low','medium','high'))",
+    "color": "TEXT CHECK(color IN ('yellow','blue','purple')) DEFAULT NULL",
+    "position": "INTEGER NOT NULL"
+  }
+}
