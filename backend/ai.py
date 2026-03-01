@@ -1,17 +1,19 @@
 import os
 import json
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from typing import Optional
 from openai import OpenAI
 from sqlalchemy.orm import Session
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from database import get_db
 from auth import get_current_user
-from routes import get_or_create_user, CardOut, ColumnOut
+from routes import get_or_create_user
 from models import Column, Card
 
 router = APIRouter()
+limiter = Limiter(key_func=get_remote_address)
 
 SYSTEM_PROMPT = """You are a project management assistant for a Kanban board.
 You help users organize their tasks. You can create cards, move cards between columns, and edit card details.
@@ -133,6 +135,23 @@ def execute_action(action: dict, db: Session, user_id: int) -> list[int]:
     return changed_ids
 
 
+_VALID_OPERATIONS = {"create_card", "move_card", "edit_card", None}
+
+
+def validate_action(action: dict) -> bool:
+    """Return True if action has a valid operation and required fields."""
+    if not action:
+        return True
+    op = action.get("operation")
+    if op not in _VALID_OPERATIONS:
+        return False
+    if op == "create_card" and not action.get("column_id"):
+        return False
+    if op in ("move_card", "edit_card") and not action.get("card_id"):
+        return False
+    return True
+
+
 # ---- Routes ----
 
 class ChatMessage(BaseModel):
@@ -148,16 +167,21 @@ class ChatRequest(BaseModel):
 @router.post("/api/ai/test")
 def ai_test(username: str = Depends(get_current_user)):
     client = get_client()
-    resp = client.chat.completions.create(
-        model=MODEL,
-        messages=[{"role": "user", "content": "What is 2+2? Answer with just the number."}],
-        max_tokens=10,
-    )
-    return {"response": resp.choices[0].message.content.strip()}
+    try:
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=[{"role": "user", "content": "What is 2+2? Answer with just the number."}],
+            max_tokens=10,
+        )
+    except Exception:
+        raise HTTPException(status_code=502, detail="AI service unavailable")
+    return {"response": (resp.choices[0].message.content or "").strip()}
 
 
 @router.post("/api/ai/chat")
+@limiter.limit("20/minute")
 def ai_chat(
+    request: Request,
     req: ChatRequest,
     username: str = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -173,20 +197,25 @@ def ai_chat(
     messages.append({"role": "user", "content": req.message})
 
     client = get_client()
-    resp = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        response_format={"type": "json_object"},
-        max_tokens=1000,
-    )
+    try:
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,  # type: ignore[arg-type]
+            response_format={"type": "json_object"},
+            max_tokens=1000,
+        )
+    except Exception:
+        raise HTTPException(status_code=502, detail="AI service unavailable")
 
-    raw = resp.choices[0].message.content.strip()
+    raw = (resp.choices[0].message.content or "").strip()
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
         return {"response": raw, "action": None, "changed_card_ids": []}
 
     action = parsed.get("action")
+    if action and not validate_action(action):
+        return {"response": "AI returned an invalid action.", "action": None, "changed_card_ids": []}
     changed_ids = execute_action(action, db, user.id) if action and action.get("operation") else []
 
     return {

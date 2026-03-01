@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Optional, Literal
 
 from database import get_db
 from models import User, Column, Card
@@ -35,22 +35,22 @@ class ColumnOut(BaseModel):
 
 
 class ColumnRename(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=200)
 
 
 class CardCreate(BaseModel):
     column_id: int
-    title: str
-    details: str = ""
-    priority: str = "medium"
-    color: Optional[str] = None
+    title: str = Field(min_length=1, max_length=500)
+    details: str = Field(default="", max_length=5000)
+    priority: Literal["low", "medium", "high"] = "medium"
+    color: Optional[Literal["yellow", "blue", "purple"]] = None
 
 
 class CardUpdate(BaseModel):
-    title: Optional[str] = None
-    details: Optional[str] = None
-    priority: Optional[str] = None
-    color: Optional[str] = None
+    title: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    details: Optional[str] = Field(default=None, max_length=5000)
+    priority: Optional[Literal["low", "medium", "high"]] = None
+    color: Optional[Literal["yellow", "blue", "purple"]] = None
     column_id: Optional[int] = None
     position: Optional[int] = None
 

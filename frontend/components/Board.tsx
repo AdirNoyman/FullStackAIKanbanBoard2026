@@ -29,13 +29,16 @@ export default function Board({ onLogout, highlightedCardIds, onOpenAI }: Props)
   const [activeCard, setActiveCard] = useState<CardType | null>(null);
   const [editingCard, setEditingCard] = useState<CardType | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    setLoading(true);
     api.getBoard()
       .then(setColumns)
-      .catch(() => console.error("Failed to load board"))
+      .catch(() => setError("Failed to load board. Please refresh."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [retryKey]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -168,6 +171,15 @@ export default function Board({ onLogout, highlightedCardIds, onOpenAI }: Props)
     return (
       <div className="board-container" style={{ alignItems: "center", justifyContent: "center" }}>
         <p style={{ color: "var(--text-muted)" }}>Loading...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="board-error">
+        <p>{error}</p>
+        <button onClick={() => { setError(null); setRetryKey((k) => k + 1); }}>Retry</button>
       </div>
     );
   }
